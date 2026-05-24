@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRAM 記憶細胞動作原理模擬</title>
+    <!-- 引入 Tailwind CSS 方便排版與美化 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        .wire-active { stroke: #ef4444; stroke-width: 3; stroke-dasharray: 5; animation: dash 1s linear infinite; }
+        .wire-low { stroke: #3b82f6; stroke-width: 2; }
+        .wire-off { stroke: #9ca3af; stroke-width: 2; }
+        @keyframes dash { to { stroke-dashoffset: -20; } }
+        .node-high { fill: #ef4444; r: 8; }
+        .node-low { fill: #3b82f6; r: 8; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-6 font-sans">
+
+    <div class="max-w-6xl mx-auto bg-gray-800 rounded-xl shadow-2xl p-6 border border-gray-700">
+        <h1 class="text-2xl font-bold text-center text-emerald-400 mb-2">SRAM (6T Cell) 動作原理互動模擬器</h1>
+        <p class="text-sm text-gray-400 text-center mb-6">對照圖示 image_02e290.png 的邏輯架構設計</p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- 左側與中央：控制面板與狀態顯示 -->
+            <div class="lg:col-span-1 bg-gray-850 p-4 rounded-lg border border-gray-700 space-y-6">
+                <h2 class="text-lg font-semibold text-emerald-300 border-b border-gray-700 pb-2">🎛️ 控制訊號輸入</h2>
+                
+                <!-- X/Y 解碼線 -->
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-300">定址解碼 (必須皆為 1 才能選中晶胞)</label>
+                    <div class="flex items-center justify-between bg-gray-900 p-3 rounded border border-gray-700">
+                        <span>X 軸解碼線</span>
+                        <input type="checkbox" id="ctrlX" class="w-5 h-5 accent-emerald-500 cursor-pointer" onchange="updateSim()">
+                    </div>
+                    <div class="flex items-center justify-between bg-gray-900 p-3 rounded border border-gray-700">
+                        <span>Y 軸解碼線</span>
+                        <input type="checkbox" id="ctrlY" class="w-5 h-5 accent-emerald-500 cursor-pointer" onchange="updateSim()">
+                    </div>
+                </div>
+
+                <!-- 讀寫控制 -->
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-300">讀／寫模式 ($R/\bar{W}$)</label>
+                    <div class="flex bg-gray-900 p-1 rounded border border-gray-700">
+                        <button id="btnRead" onclick="setMode('Read')" class="flex-1 py-2 text-center rounded font-semibold transition bg-emerald-600 text-white">讀取 (1)</button>
+                        <button id="btnWrite" onclick="setMode('Write')" class="flex-1 py-2 text-center rounded font-semibold transition text-gray-400 hover:text-white">寫入 (0)</button>
+                    </div>
+                </div>
+
+                <!-- 資料輸入 -->
+                <div id="dinContainer" class="space-y-3 opacity-40 pointer-events-none transition-opacity">
+                    <label class="block text-sm font-medium text-gray-300">寫入資料端 ($D_{IN}$)</label>
+                    <div class="flex bg-gray-900 p-1 rounded border border-gray-700">
+                        <button id="din0" onclick="setDin(0)" class="flex-1 py-1 text-center rounded bg-gray-700 text-white">輸入 0</button>
+                        <button id="din1" onclick="setDin(1)" class="flex-1 py-1 text-center rounded bg-gray-800 text-gray-400">輸入 1</button>
+                    </div>
+                </div>
+
+                <!-- 當前晶胞內部狀態 -->
+                <div class="bg-gray-900 p-4 rounded border border-gray-700 space-y-2">
+                    <h3 class="text-sm font-semibold text-gray-400">📊 內部鎖存狀態</h3>
+                    <div class="grid grid-cols-2 gap-2 text-center">
+                        <div class="p-2 rounded bg-gray-800 border border-gray-700">
+                            <span class="text-xs text-gray-400 block">節點 Q</span>
+                            <span id="stateQ" class="text-xl font-bold text-blue-400">0</span>
+                        </div>
+                        <div class="p-2 rounded bg-gray-800 border border-gray-700">
+                            <span class="text-xs text-gray-400 block">節點 Q_Bar</span>
+                            <span id="stateQBar" class="text-xl font-bold text-red-400">1</span>
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-gray-800">
+                        <span class="text-xs text-gray-400 block">資料輸出 ($D_{OUT}$)</span>
+                        <span id="doutValue" class="text-2xl font-bold text-yellow-400 block text-center mt-1">Hi-Z (高阻抗)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：電路動畫與解釋 -->
+            <div class="lg:col-span-2 flex flex-col space-y-4">
+                <div class="bg-gray-850 p-4 rounded-lg border border-gray-700 flex-1 flex flex-col justify-between">
+                    <h2 class="text-lg font-semibold text-emerald-300 border-b border-gray-700 pb-2 mb-4">⚡ 運作狀態與說明</h2>
+                    
+                    <!-- 動態文字解說區 -->
+                    <div id="statusBox" class="p-4 rounded-lg bg-emerald-950/30 border border-emerald-800 text-emerald-200 text-sm leading-relaxed mb-4">
+                        正在初始化...
+                    </div>
+
+                    <!-- 邏輯示意圖 (使用純網頁元素模擬電路方塊) -->
+                    <div class="bg-gray-900 p-6 rounded-lg border border-gray-800 flex flex-col items-center justify-center space-y-8 relative overflow-hidden h-72">
+                        <!-- 解碼線狀態標籤 -->
+                        <div class="absolute top-2 left-2 flex gap-2 text-xs">
+                            <span id="lblPassGtes" class="px-2 py-1 rounded bg-gray-800 border border-gray-700">傳輸閘 Q5~Q8: 關閉</span>
+                        </div>
+
+                        <!-- 核心正反器架構 -->
+                        <div class="flex items-center gap-16 z-10">
+                            <!-- Q_Bar 側 -->
+                            <div id="boxQBar" class="w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-blue-950 border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.3)]">
+                                <span class="text-xs text-gray-400">左側節點</span>
+                                <span class="text-lg font-bold">Q_Bar</span>
+                                <span id="visualQBar" class="text-2xl font-black text-blue-400">1</span>
+                            </div>
+
+                            <!-- 交叉耦合箭頭 -->
+                            <div class="text-gray-500 font-bold text-xl flex flex-col justify-center select-none">
+                                <div>🔄</div>
+                                <div class="text-xs text-gray-400 text-center mt-1">互鎖</div>
+                            </div>
+
+                            <!-- Q 側 -->
+                            <div id="boxQ" class="w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-gray-800 border-gray-600">
+                                <span class="text-xs text-gray-400">右側節點</span>
+                                <span class="text-lg font-bold">Q</span>
+                                <span id="visualQ" class="text-2xl font-black text-gray-500">0</span>
+                            </div>
+                        </div>
+
+                        <!-- 週邊控制流向視覺化 -->
+                        <div class="w-full grid grid-cols-2 text-center text-xs text-gray-400 border-t border-gray-800 pt-4">
+                            <div id="flowLeft">← 左側控制路徑 (S端)</div>
+                            <div id="flowRight">右側控制路徑 (R端) →</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 模擬核心 JavaScript 邏輯 -->
+    <script>
+        // 初始狀態
+        let Q = 0; 
+        let mode = 'Read'; // Read 或 Write
+        let din = 0;
+
+        function setMode(m) {
+            mode = m;
+            document.getElementById('btnRead').className = m === 'Read' ? 'flex-1 py-2 text-center rounded font-semibold transition bg-emerald-600 text-white' : 'flex-1 py-2 text-center rounded font-semibold transition text-gray-400 hover:text-white';
+            document.getElementById('btnWrite').className = m === 'Write' ? 'flex-1 py-2 text-center rounded font-semibold transition bg-emerald-600 text-white' : 'flex-1 py-2 text-center rounded font-semibold transition text-gray-400 hover:text-white';
+            
+            const dinContainer = document.getElementById('dinContainer');
+            if(m === 'Write') {
+                dinContainer.classList.remove('opacity-40', 'pointer-events-none');
+            } else {
+                dinContainer.classList.add('opacity-40', 'pointer-events-none');
+            }
+            updateSim();
+        }
+
+        function setDin(val) {
+            din = val;
+            document.getElementById('din0').className = val === 0 ? 'flex-1 py-1 text-center rounded bg-emerald-600 text-white' : 'flex-1 py-1 text-center rounded bg-gray-800 text-gray-400';
+            document.getElementById('din1').className = val === 1 ? 'flex-1 py-1 text-center rounded bg-emerald-600 text-white' : 'flex-1 py-1 text-center rounded bg-gray-800 text-gray-400';
+            updateSim();
+        }
+
+        function updateSim() {
+            const ctrlX = document.getElementById('ctrlX').checked;
+            const ctrlY = document.getElementById('ctrlY').checked;
+            const isSelected = ctrlX && ctrlY;
+
+            const statusBox = document.getElementById('statusBox');
+            const lblPassGtes = document.getElementById('lblPassGtes');
+            const doutValue = document.getElementById('doutValue');
+
+            const flowLeft = document.getElementById('flowLeft');
+            const flowRight = document.getElementById('flowRight');
+
+            // 1. 處理傳輸閘開啟狀態
+            if (isSelected) {
+                lblPassGtes.innerText = "傳輸閘 Q5~Q8: 導通 (ON)";
+                lblPassGtes.className = "px-2 py-1 rounded bg-emerald-950 text-emerald-400 border border-emerald-700";
+            } else {
+                lblPassGtes.innerText = "傳輸閘 Q5~Q8: 截止 (OFF)";
+                lblPassGtes.className = "px-2 py-1 rounded bg-gray-800 text-gray-400 border border-gray-700";
+            }
+
+            // 2. 核心邏輯運作：讀取、寫入、鎖存
+            if (!isSelected) {
+                // Hold 狀態 (類似於 NOR Latch 的 R=0, S=0)
+                statusBox.innerHTML = "<strong>【保持狀態 (Hold Mode)】</strong><br>X/Y 解碼線未全選通，傳輸閘 $Q_5 \sim Q_8$ 全部截止。內部 4T 正反器與外部隔離，利用交叉耦合特性完美鎖存現有資料。此邏輯行為等同於 <strong>NOR 閘 R-S 拴鎖器的 $R=0, S=0$</strong> 狀態。";
+                doutValue.innerText = "Hi-Z (高阻抗)";
+                doutValue.className = "text-2xl font-bold text-gray-500 block text-center mt-1";
+                flowLeft.className = "text-gray-500";
+                flowRight.className = "text-gray-500";
+            } 
+            else if (mode === 'Write') {
+                // Write 狀態 (利用外部強大電流扭轉狀態)
+                Q = din; // 執行寫入
+                flowLeft.className = din === 1 ? "text-red-400 font-bold animate-pulse" : "text-gray-500";
+                flowRight.className = din === 0 ? "text-blue-400 font-bold animate-pulse" : "text-gray-500";
+
+                if (din === 1) {
+                    statusBox.innerHTML = "<strong>【資料寫入 1 (Set 動作)】</strong><br>當 $D_{IN}=1$ 時：底部的反向緩衝器輸出低電位(0)，透過左側 $Q_7, Q_5$ <strong>強迫將 $\bar{Q}$ 點拉低到地</strong>。這會觸發連鎖反應，使右側 PMOS ($Q_4$) 導通，進而將 $Q$ 點充滿高電位。這完全符合 <strong>NOR 閘 R-S 拴鎖器的 $S=1, R=0$ 觸發行為</strong>。";
+                } else {
+                    statusBox.innerHTML = "<strong>【資料寫入 0 (Reset 動作)】</strong><br>當 $D_{IN}=0$ 時：底部的正向緩衝器輸出低電位(0)，透過右側 $Q_8, Q_6$ <strong>強迫將 $Q$ 點直接拉低到地</strong>。這會觸發反向連鎖反應，使左側 PMOS ($Q_3$) 導通，將 $\bar{Q}$ 點推高。這完全符合 <strong>NOR 閘 R-S 拴鎖器的 $S=0, R=1$ 觸發行為</strong>。";
+                }
+                doutValue.innerText = "寫入中...";
+                doutValue.className = "text-2xl font-bold text-amber-500 block text-center mt-1";
+            } 
+            else if (mode === 'Read') {
+                // Read 狀態
+                doutValue.innerText = Q;
+                doutValue.className = Q === 1 ? "text-2xl font-bold text-red-500 block text-center mt-1" : "text-2xl font-bold text-blue-500 block text-center mt-1";
+                flowLeft.className = "text-gray-400";
+                flowRight.className = "text-gray-400";
+                statusBox.innerHTML = `<strong>【資料讀出 (Read Mode)】</strong><br>傳輸閘導通。內部節點 $Q$ (${Q}) 與 $\bar{Q}$ (${Q === 1 ? 0 : 1}) 的弱電位訊號經由傳輸閘流向外圍線路。右下角的放大器偵測到右側線路的電位後進行放大，在 $D_{OUT}$ 輸出穩定的邏輯 <strong>${Q}</strong>。此時內部鎖存狀態不受影響。`;
+            }
+
+            // 3. 更新記憶晶胞視覺外觀
+            const stateQ = document.getElementById('stateQ');
+            const stateQBar = document.getElementById('stateQBar');
+            const visualQ = document.getElementById('visualQ');
+            const visualQBar = document.getElementById('visualQBar');
+            const boxQ = document.getElementById('boxQ');
+            const boxQBar = document.getElementById('boxQBar');
+
+            stateQ.innerText = Q;
+            stateQBar.innerText = Q === 1 ? 0 : 1;
+            visualQ.innerText = Q;
+            visualQBar.innerText = Q === 1 ? 0 : 1;
+
+            if (Q === 1) {
+                // Q 變為高電位 (紅), Q_Bar 變為低電位 (藍)
+                boxQ.className = "w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-red-950 border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]";
+                visualQ.className = "text-2xl font-black text-red-400";
+                
+                boxQBar.className = "w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-gray-800 border-gray-600";
+                visualQBar.className = "text-2xl font-black text-gray-500";
+            } else {
+                // Q 變為低電位 (藍), Q_Bar 變為高電位 (紅)
+                boxQ.className = "w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-gray-800 border-gray-600";
+                visualQ.className = "text-2xl font-black text-gray-500";
+                
+                boxQBar.className = "w-24 h-24 rounded-lg border-2 flex flex-col items-center justify-center transition-all bg-blue-950 border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.3)]";
+                visualQBar.className = "text-2xl font-black text-blue-400";
+            }
+        }
+
+        // 首次載入執行
+        setDin(0);
+        updateSim();
+    </script>
+</body>
+</html>
